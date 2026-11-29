@@ -3,8 +3,8 @@
 // reads the brief on stdin, does the step mechanically with gh and git, and writes the result
 // file. Use it in a test container only, in a sandbox repository:
 //   SDD_AGENT_COMMAND="node /path/to/fake-sdd-agent.mjs"
-// FAKE_OUTCOME=question|failed|crash|nothing|slow makes it misbehave on purpose, and
-// FAKE_PATH=small makes triage take the small-bug path.
+// FAKE_OUTCOME=question|failed|crash|nothing|slow makes it misbehave on purpose,
+// FAKE_PATH=small makes triage take the small-bug path, and FAKE_SLEEP=<seconds> waits first.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -20,6 +20,8 @@ console.log(`fake agent: ${meta.kind} ${meta.step} for #${meta.issue}`);
 const outcome = process.env.FAKE_OUTCOME;
 if (outcome === "crash") process.exit(3);
 if (outcome === "slow") await new Promise((r) => setTimeout(r, 10 * 60_000));
+// FAKE_SLEEP=<seconds> waits before doing the step, to look at GitHub while a run is going.
+if (process.env.FAKE_SLEEP) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_SLEEP) * 1000));
 if (outcome === "nothing") { result("done", "Claims done, did nothing."); process.exit(0); }
 if (outcome === "failed") { result("failed", "Couldn't do it on purpose."); process.exit(0); }
 if (outcome === "question") {
@@ -49,15 +51,15 @@ switch (meta.kind) {
     break;
   case "revise": {
     if (meta.reopen) gh("issue", "reopen", String(meta.sub));
-    const body = JSON.parse(gh("issue", "view", String(meta.sub), "--json", "body")).body;
-    gh("issue", "edit", String(meta.sub), "--body", `${body}\n\nRevised at ${new Date().toISOString()}.`);
+    // Rewrites the whole body, dropping the container's turn block, as a careless agent might.
+    gh("issue", "edit", String(meta.sub), "--body", `Part of #${meta.issue}.\n\nFake spec, revised at ${new Date().toISOString()}.`);
     gh("issue", "comment", String(meta.sub), "--body", `${MARK}\nRevised.`);
     result("done", `Revised #${meta.sub}.`);
     break;
   }
   case "implement": {
     const subs = JSON.parse(gh("api", `repos/${meta.repo}/issues/${meta.issue}/sub_issues`));
-    const impl = subs.find((s) => s.state === "open" && /^implementation:/i.test(s.title))?.number ?? createSub("implementation", "- [x] Code\n- [x] Tested\n- [x] Docs updated\n- [ ] Pull request:");
+    const impl = subs.find((s) => s.state === "open" && /^implementation:/i.test(s.title))?.number ?? createSub("implementation", "## Progress (ticked by the agent)\n- [x] Code\n- [x] Tested\n- [x] Docs updated\n- [ ] Pull request: #");
     appendFileSync(`${meta.cwd}/fake-${meta.issue}.txt`, `change for #${meta.issue}\n`);
     git("add", "-A");
     git("-c", "user.name=fake agent", "-c", "user.email=fake@example.test", "commit", "-q", "-m", `Fake change for #${meta.issue}`);

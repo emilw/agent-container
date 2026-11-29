@@ -25,6 +25,8 @@ the repository's own `AGENTS.md` too, for how to build and test it.
 | A sub-issue closed as not planned | The owner rejected it; the flow stops |
 | The status comment at the top of the issue | What's happening now |
 | A pull request under Development | The implementation, waiting for the owner to merge |
+| The block at the top of a sub-issue | Whose turn it is: 🤖 the agent is working, nothing to do; 👀 your turn (review the spec, or the pull request); ❓ or ⚠️ a question or a block, with how to continue; ✅ done |
+| A sub-issue assigned to the owner | It's the owner's turn there. While the agent works, nobody is assigned. |
 | The `sdd: question` label | The agent asked something; the owner answers by replying on the issue or the sub-issue |
 | The `sdd: blocked` label | A run failed or a run limit was reached; the status comment says what and how to continue |
 
@@ -148,13 +150,15 @@ Create it when implementation starts, not before:
 ```markdown
 Part of #<n>. Implements #<fix plan or technical spec>.
 
+## Progress (ticked by the agent)
 - [ ] Code
 - [ ] Tested
 - [ ] Docs updated
-- [ ] Pull request: #<pr>
+- [ ] Pull request: #
 ```
 
-Tick the boxes as the work progresses, and add the pull request number once it exists.
+Tick the boxes as the work progresses. Leave `Pull request: #` as it is: the container fills in
+the number once the pull request exists (by hand, with no container, fill it in yourself).
 
 ## 4. Review and feedback
 
@@ -222,6 +226,12 @@ GitHub Copilot can work in the same repository, so stay out of its way:
 
 ## Comments and the status comment
 
+- The block between `<!-- sdd:turn -->` and `<!-- /sdd:turn -->` at the top of a sub-issue
+  belongs to the container, which keeps it saying whose turn it is. Leave it alone when you
+  edit the body, and don't write instructions for the owner yourself. In a session by hand,
+  with no container, write it yourself after each step, e.g. `👀 **Your turn: review this.**
+  Comment to ask for changes. **Close as completed** to approve. Close as not planned to stop.`
+  or `👀 **Your turn: review pull request #N.** … Merge it when you're happy.`
 - Start every comment you post with `<!-- sdd:agent -->`. Everything on GitHub shows as the
   owner's account, and the marker is how the container tells your comments from the owner's
   feedback.

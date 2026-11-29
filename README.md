@@ -340,7 +340,10 @@ flowchart TD
 | Skip the wait | "Continue on issue #N" in an agent session, or `check_issue_flow` |
 
 A **status comment** at the top of each issue always shows the current step, with a line
-like "Writing the technical spec, started 14:05" while an agent works on it. You get a
+like "Writing the technical spec, started 14:05" while an agent works on it. **Each sub-issue
+says at the top whose turn it is**: 🤖 the agent is working and there's nothing to do, 👀 it's
+your turn (review the spec, or review and merge the pull request), ✅ done. Sub-issues are
+assigned to you exactly when it's your turn, so "Assigned to you" on GitHub is your to-do list. You get a
 Telegram message when a step is ready for review, the agent has a question, or something is
 blocked. The status comment and the message say what to do next. `sdd: question` means it's
 waiting for your answer; `sdd: blocked` means a run failed or a run limit was reached. When you merge,

@@ -77,6 +77,76 @@ export function howToContinue(t, { subs = [], pr = null } = {}) {
   return { head, footer: null };
 }
 
+// ---------- whose turn it is, on each sub-issue ----------
+
+// The container keeps a block at the top of every flow sub-issue saying whose turn it is. The
+// agent's text below it is never touched.
+export const TURN_START = "<!-- sdd:turn -->";
+export const TURN_END = "<!-- /sdd:turn -->";
+const TURN_RE = /<!-- sdd:turn -->[\s\S]*?<!-- \/sdd:turn -->\n*/g;
+export const withoutTurnBlock = (body) => (body ?? "").replace(TURN_RE, "");
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit" });
+
+// The sub-issue a block is about: the one its run worked on, the open implementation sub-issue
+// for implementation runs, or the newest open spec. null: none (e.g. a question during triage),
+// so the reported issue itself carries it.
+export function blockedSub(t, subs = []) {
+  const b = t.blocked;
+  if (!b) return null;
+  if (b.run?.sub) return b.run.sub;
+  const open = (pred) => subs.filter((s) => s.state === "open" && pred(s)).at(-1)?.number ?? null;
+  if (["implement", "revise-pr", "rework"].includes(b.run?.kind)) return open((s) => s.step === "implementation");
+  return open((s) => s.step && s.step !== "implementation");
+}
+
+// Pure: the turn block for one sub-issue, and whether it's the owner's turn there.
+export function turnBlock(sub, t, { subs = [], pr = null, implementer = "agent" } = {}) {
+  const running = t.running ?? t.queued ?? null;
+  const since = hhmm(t.running?.startedAt ?? t.statusAt ?? new Date().toISOString());
+  const agent = (text) => ({ text: `🤖 ${text}`, ownersTurn: false });
+  const yours = (text) => ({ text, ownersTurn: true });
+  if (sub.state === "closed") {
+    if (sub.step === "implementation") return { text: pr?.merged ? `✅ Done in #${pr.number}.` : "Closed.", ownersTurn: false };
+    return { text: sub.stateReason === "not_planned" ? "⛔ Rejected; the flow stopped here." : "✅ Approved.", ownersTurn: false };
+  }
+  if (t.blocked && blockedSub(t, subs) === sub.number) {
+    const b = t.blocked;
+    const kind = blockKind(b);
+    const label = `\`${blockLabel(b)}\` label on #${t.number}`;
+    if (kind === "question") return yours(`❓ **Waiting for your answer:** ${questionText(b)} Reply here or on #${t.number} to continue.`);
+    if (kind === "limit") return yours(`⚠️ **Blocked:** ${b.reason}. Remove the ${label} to continue.`);
+    return yours(`⚠️ **Blocked:** ${b.reason}. Comment here or on #${t.number} to retry (you can add advice for the agent), or remove the ${label}.`);
+  }
+  if (sub.step !== "implementation") {
+    if (running?.sub === sub.number) return agent(`**The agent is revising this** (since ${since}). Nothing to do yet.`);
+    return yours("👀 **Your turn: review this.** Comment to ask for changes. **Close as completed** to approve; the next step starts automatically. Close as not planned to stop.");
+  }
+  if (!pr || pr.state !== "open") {
+    if (implementer === "copilot") return agent("**Copilot is implementing this.** Nothing to do here. A pull request will be linked when it's ready.");
+    return agent(`**The agent is implementing this** (since ${since}). Nothing to do here. A pull request will be linked here when it's ready.`);
+  }
+  if (["revise-pr", "rework"].includes(running?.kind)) return agent(`**The agent is updating pull request #${pr.number}** (since ${since}). Nothing to do yet.`);
+  const how = implementer === "copilot" ? "Comment on it with @copilot to ask for changes" : "Comment on it, or review it inline, to ask for changes";
+  return yours(`👀 **Your turn: review pull request #${pr.number}.** ${how}. Merge it when you're happy: that closes this issue and #${t.number}. Don't close this issue by hand.`);
+}
+
+// Pure: the body with the turn block (replaced) at the top, and, in an implementation
+// sub-issue, the checklist's pull request line filled in. Running it twice changes nothing.
+export function withTurnBlock(body, text, { pr = null } = {}) {
+  let rest = withoutTurnBlock(body);
+  if (pr) rest = rest.replace(/^- \[ \] Pull request: #[ \t]*$/m, `- [x] Pull request: #${pr}`);
+  return `${TURN_START}\n${text}\n${TURN_END}\n\n${rest}`;
+}
+
+// Pure: the State column of the status comment's table.
+export function stepState(sub, t, { subs = [], pr = null } = {}) {
+  const running = t.running ?? t.queued ?? null;
+  if (sub.state === "closed") return sub.stateReason === "not_planned" ? "rejected" : sub.step === "implementation" ? "done" : "approved";
+  if (t.blocked && blockedSub(t, subs) === sub.number) return blockKind(t.blocked) === "question" ? "waiting for your answer" : "blocked";
+  if (sub.step === "implementation") return pr && pr.state === "open" ? `pull request #${pr.number}` : "agent working";
+  return running?.sub === sub.number ? "agent working" : "waiting for your review";
+}
+
 // ---------- deciding the step ----------
 
 // Pure: from what's on GitHub and what the watcher remembers, which step is due.
@@ -306,6 +376,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
     number: i.number, title: i.title, state: i.state, stateReason: i.state_reason, author: i.user?.login,
     createdAt: i.created_at, updatedAt: i.updated_at, closedAt: i.closed_at, labels: (i.labels ?? []).map((l) => (typeof l === "string" ? l : l.name)),
     isPullRequest: Boolean(i.pull_request), merged: Boolean(i.pull_request?.merged_at), body: i.body ?? "", url: i.html_url,
+    assignees: (i.assignees ?? []).map((u) => u.login),
   });
 
   async function listComments(repo, number) {
@@ -362,8 +433,9 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
 
   function statusText(t, facts) {
     const { head, footer } = howToContinue(t, facts);
-    const rows = facts.subs.map((s) => `| ${s.step ? Step(s.step) : s.title} | #${s.number} | ${s.state === "open" ? (s.step === "implementation" ? "in progress" : "in review") : s.stateReason === "not_planned" ? "rejected" : "approved"} |`);
-    if (facts.pr) rows.push(`| Pull request | #${facts.pr.number} | ${facts.pr.merged ? "merged" : facts.pr.state === "open" ? "in review" : "closed"} |`);
+    const rows = facts.subs.map((s) => `| ${s.step ? Step(s.step) : s.title} | #${s.number} | ${stepState(s, t, facts)} |`);
+    const updating = ["revise-pr", "rework"].includes((t.running ?? t.queued)?.kind);
+    if (facts.pr) rows.push(`| Pull request | #${facts.pr.number} | ${facts.pr.merged ? "merged" : facts.pr.state === "open" ? (updating ? "agent working" : "waiting for your review") : "closed"} |`);
     const last = t.lastRun ? `\n\nLast run: ${clock(t.lastRun.at)}, ${t.lastRun.kind} (${t.lastRun.trigger}): ${t.lastRun.outcome}. Log: \`sdd-${t.app}\`.` : "";
     // What rebuild() needs to carry on if the state file is lost.
     const meta = JSON.stringify({
@@ -413,6 +485,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
     await ensureLabels(app.repo);
     await github(`/repos/${app.repo}/issues/${t.number}/labels`, { method: "POST", body: { labels: [label] } });
     await writeStatus(app, t, facts);
+    await writeTurnBlocks(app, t, facts);
     if (tell) {
       const text = kind === "question" ? `${app.app} #${t.number} has a question: ${questionText(t.blocked)}` : `${app.app} #${t.number} is blocked: ${reason}`;
       await notify("Issue flow", `${text}\n${footer}\n${facts.issue.url}`);
@@ -436,10 +509,65 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
     labelsDone.add(repo);
   }
 
+  // The account the container uses on GitHub, i.e. the owner. Cached like the token.
+  let owner = null;
+  async function ownerLogin() {
+    if (owner && Date.now() - owner.at < DAY) return owner.login;
+    const { data } = await github("/user");
+    owner = { login: data.login, at: Date.now() };
+    return owner.login;
+  }
+
+  // Adds or removes only the owner as assignee; other assignees (e.g. Copilot) stay.
+  async function setAssigned(app, issue, me, want) {
+    const has = (issue.assignees ?? []).includes(me);
+    if (want === has) return;
+    await github(`/repos/${app.repo}/issues/${issue.number}/assignees`, { method: want ? "POST" : "DELETE", body: { assignees: [me] } });
+    issue.assignees = want ? [...(issue.assignees ?? []), me] : issue.assignees.filter((u) => u !== me);
+  }
+
+  // Keeps the turn block on every sub-issue current and assigns the owner where it's their
+  // turn. Never while a run is going for the issue (it could overwrite the agent's edits);
+  // runOne() writes the "agent working" blocks just before it starts the run. A failure only
+  // logs and rechecks the issue next time.
+  async function writeTurnBlocks(app, t, facts, { starting = false } = {}) {
+    if (t.running && !starting) return;
+    const implementer = app.implementer ?? "agent";
+    let me = null;
+    try { me = await ownerLogin(); } catch (e) { say(`${app.app}: couldn't read the GitHub login: ${e.message}`); }
+    for (const s of facts.subs.filter((x) => x.step)) {
+      try {
+        const turn = turnBlock(s, t, { subs: facts.subs, pr: facts.pr, implementer });
+        const body = withTurnBlock(s.body, turn.text, { pr: s.step === "implementation" && facts.pr ? facts.pr.number : null });
+        if (body !== s.body) {
+          await github(`/repos/${app.repo}/issues/${s.number}`, { method: "PATCH", body: { body } });
+          s.body = body;
+        }
+        if (me) await setAssigned(app, s, me, turn.ownersTurn);
+      } catch (e) {
+        say(`${app.app} #${t.number}: couldn't update #${s.number}: ${e.message}`);
+        t.recheck = true;
+      }
+    }
+    // A question or block with no sub-issue to show it on: the reported issue is assigned.
+    // Otherwise it's only unassigned if the container assigned it.
+    const rootTurn = Boolean(t.blocked && !t.finished && blockedSub(t, facts.subs) === null);
+    if (me && (rootTurn || t.rootAssigned)) {
+      try {
+        await setAssigned(app, facts.issue, me, rootTurn);
+        t.rootAssigned = rootTurn;
+      } catch (e) {
+        say(`${app.app} #${t.number}: couldn't update the assignee: ${e.message}`);
+        t.recheck = true;
+      }
+    }
+  }
+
   async function finish(app, t, facts, text) {
     t.finished = text;
     t.statusAt = new Date().toISOString();
     await writeStatus(app, t, facts);
+    await writeTurnBlocks(app, t, facts);
     removeWorktree(app, t);
     say(`${app.app} #${t.number}: ${text}`);
   }
@@ -562,6 +690,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
         queue.push({ app: app.app, number: n, run: d.run });
         await setStatus(app, tt, facts, `${statusVerb(d.run)}, waiting to start`);
       }
+      if (s.issues[n] && !d.finish) await writeTurnBlocks(app, s.issues[n], facts);
       saveState(app.app, s);
     }
     saveState(app.app, s);
@@ -676,7 +805,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
       "",
       `## Task\n${task}`,
       "",
-      "Read issue and sub-issue bodies with gh when you need them. Start every comment you post with <!-- sdd:agent -->. Don't edit the status comment (the one starting with <!-- sdd:status), don't close or approve sub-issues, and never merge.",
+      "Read issue and sub-issue bodies with gh when you need them. Start every comment you post with <!-- sdd:agent -->. Don't edit the status comment (the one starting with <!-- sdd:status), don't close or approve sub-issues, and never merge. Leave the block between <!-- sdd:turn --> and <!-- /sdd:turn --> at the top of sub-issues as it is; the container keeps it.",
       "",
       `When you're done, write ${resultFile} as JSON: {"outcome": "done" | "question" | "stopped" | "failed", "summary": "one or two sentences"}. Use "question" only when you can't do this step without the owner's answer, e.g. feedback that contradicts itself, or an implementation detail the approved spec doesn't cover. When writing or revising a spec or fix plan, put decisions for the owner under its "Open questions" section and write "done" instead. If you do write "question", ask it in a comment on the sub-issue you're working on (or the issue), put it in the summary too, and say the owner can answer by replying there.`,
       "",
@@ -800,6 +929,8 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
       t.running = { ...item.run, startedAt: new Date().toISOString() };
       countRun();
       await setStatus(app, t, facts, `${statusVerb(item.run)}, started`);
+      await writeTurnBlocks(app, t, facts, { starting: true });
+      const bodiesBefore = Object.fromEntries(facts.subs.map((x) => [x.number, withoutTurnBlock(x.body)]));
       saveState(app.app, s);
 
       const LOG = `${LOG_DIR}/sdd-${app.app}.log`;
@@ -829,7 +960,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
       clearTimeout(timeout);
       closeSync(out);
       appendFileSync(LOG, `=== finished: ${timedOut ? `timed out after ${timeoutMs / 60_000} min` : `exit ${code}`} after ${Math.round((Date.now() - current.startedAt) / 1000)}s ===\n`);
-      await afterRun(app, s, t, item.run, { code, timedOut, timeoutMs, resultFile, startedAt: t.running.startedAt });
+      await afterRun(app, s, t, item.run, { code, timedOut, timeoutMs, resultFile, startedAt: t.running.startedAt, bodiesBefore });
     } catch (e) {
       say(`${item.app} #${item.number}: run failed: ${e.message}`);
       delete t.running;
@@ -841,7 +972,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
     }
   }
 
-  async function afterRun(app, s, t, run, { code, timedOut, timeoutMs, resultFile, startedAt }) {
+  async function afterRun(app, s, t, run, { code, timedOut, timeoutMs, resultFile, startedAt, bodiesBefore = {} }) {
     delete t.running;
     const result = readJson(resultFile, null);
     const facts = await gatherFacts(app, t, t.number);
@@ -860,7 +991,10 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
     const visible = {
       triage: () => facts.subs.length > 0,
       write: () => facts.subs.some((x) => x.step === run.step && x.state === "open"),
-      revise: () => facts.subs.some((x) => x.number === run.sub && x.updatedAt > startedAt),
+      // The spec's text (without the container's turn block) changed, or the agent replied on
+      // it. Not updated_at: the container's own block edit at the start moves that too.
+      revise: () => facts.subs.some((x) => x.number === run.sub && withoutTurnBlock(x.body) !== bodiesBefore[x.number]) ||
+        facts.comments.some((c) => c.byFlow && c.on === `#${run.sub}`),
       implement: () => Boolean(facts.pr),
       "revise-pr": () => Boolean(facts.pr && facts.pr.updatedAt > startedAt),
       rework: () => Boolean(facts.pr && facts.pr.updatedAt > startedAt),
@@ -884,6 +1018,7 @@ export function createIssueFlow({ log, notify, settings, defaultAgentCommand }) 
       // right away, so an approval before the next check isn't read as the earlier step's.
       if (run.kind === "revise" && (run.reopen || t.back)) t.back = { sub: run.sub, step: run.step };
       await setStatus(app, t, facts, ready);
+      await writeTurnBlocks(app, t, facts);
       await notify("Issue flow", `${app.app} #${t.number}: ${ready.toLowerCase()}\n${prReady ? facts.pr.url : `https://github.com/${app.repo}/issues/${spec?.number ?? t.number}`}`);
     }
     saveState(app.app, s);

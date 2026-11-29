@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Tests the issue flow's step decision (decide() in sdd.mjs) against fixed GitHub data, with
 // no network. Run: node scripts/test-sdd.mjs
-import { decide, howToContinue, stepOf, LABEL_BLOCKED, LABEL_QUESTION, LABEL_START } from "../sdd.mjs";
+import {
+  blockedSub, decide, howToContinue, stepOf, stepState, turnBlock, withTurnBlock, withoutTurnBlock,
+  LABEL_BLOCKED, LABEL_QUESTION, LABEL_START, TURN_END, TURN_START,
+} from "../sdd.mjs";
 
 const NOW = Date.parse("2026-11-08T12:00:00Z");
 const QUIET = 15 * 60_000;
@@ -138,6 +141,71 @@ for (const [name, t, f, head, footer] of [
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} howToContinue: ${name}${ok ? "" : `: got ${JSON.stringify(got)}`}`);
 }
+
+// The turn block on each sub-issue (#23): what it says, and whether it's the owner's turn.
+const check = (name, ok, got) => {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: got ${JSON.stringify(got)}`}`);
+};
+const T0 = "2026-11-29T09:03:00Z";
+const tech = sub(16, "technical spec");
+const impl = sub(17, "implementation");
+const subsTech = [sub(15, "functional spec", "closed", "completed"), tech];
+const subsImpl = [sub(15, "functional spec", "closed", "completed"), sub(16, "technical spec", "closed", "completed"), impl];
+const prOpen = { number: 18, state: "open" };
+for (const [name, s, t, f, starts, mine] of [
+  ["spec ready", tech, { number: 7 }, { subs: subsTech }, "👀 **Your turn: review this.**", true],
+  ["spec being revised", tech, { number: 7, running: { kind: "revise", sub: 16, startedAt: T0 } }, { subs: subsTech }, "🤖 **The agent is revising this** (since ", false],
+  ["spec revise queued", tech, { number: 7, queued: { kind: "revise", sub: 16 }, statusAt: T0 }, { subs: subsTech }, "🤖 **The agent is revising this**", false],
+  ["spec approved", sub(15, "functional spec", "closed", "completed"), { number: 7 }, { subs: subsTech }, "✅ Approved.", false],
+  ["spec rejected", sub(15, "functional spec", "closed", "not_planned"), { number: 7 }, { subs: subsTech }, "⛔ Rejected", false],
+  ["question on the spec", tech, { number: 7, blocked: { kind: "question", label: LABEL_QUESTION, reason: "the agent has a question: A or B?", run: { kind: "revise", sub: 16 } } }, { subs: subsTech }, "❓ **Waiting for your answer:** A or B? Reply here or on #7", true],
+  ["failed revise on the spec", tech, { number: 7, blocked: { kind: "failed", reason: "the run timed out", run: { kind: "revise", sub: 16 } } }, { subs: subsTech }, "⚠️ **Blocked:** the run timed out. Comment here or on #7 to retry", true],
+  ["question during triage isn't on a sub-issue", tech, { number: 7, blocked: { kind: "question", reason: "the agent has a question: x", run: { kind: "triage" } } }, { subs: [] }, "👀", true],
+  ["implementing", impl, { number: 7, running: { kind: "implement", startedAt: T0 } }, { subs: subsImpl }, "🤖 **The agent is implementing this** (since ", false],
+  ["Copilot implementing", impl, { number: 7 }, { subs: subsImpl, implementer: "copilot" }, "🤖 **Copilot is implementing this.**", false],
+  ["pull request ready", impl, { number: 7 }, { subs: subsImpl, pr: prOpen }, "👀 **Your turn: review pull request #18.** Comment on it, or review it inline", true],
+  ["Copilot's pull request ready", impl, { number: 7 }, { subs: subsImpl, pr: prOpen, implementer: "copilot" }, "👀 **Your turn: review pull request #18.** Comment on it with @copilot", true],
+  ["pull request being updated", impl, { number: 7, running: { kind: "revise-pr", startedAt: T0 } }, { subs: subsImpl, pr: prOpen }, "🤖 **The agent is updating pull request #18**", false],
+  ["implementation blocked by the run limit", impl, { number: 7, blocked: { kind: "limit", label: LABEL_BLOCKED, reason: "10 runs on this issue reached SDD_MAX_RUNS_PER_ISSUE", run: { kind: "revise-pr" } } }, { subs: subsImpl, pr: prOpen }, "⚠️ **Blocked:** 10 runs on this issue reached SDD_MAX_RUNS_PER_ISSUE. Remove the `sdd: blocked` label on #7", true],
+  ["merged", sub(17, "implementation", "closed", "completed"), { number: 7 }, { subs: subsImpl, pr: { number: 18, state: "closed", merged: true } }, "✅ Done in #18.", false],
+]) {
+  const got = turnBlock(s, t, f);
+  check(`turnBlock: ${name}`, got.text.startsWith(starts) && got.ownersTurn === mine, got);
+}
+check("turnBlock: the PR text says it closes the parent", turnBlock(impl, { number: 7 }, { subs: subsImpl, pr: prOpen }).text.includes("closes this issue and #7. Don't close this issue by hand."));
+
+// withTurnBlock: adds, replaces, is stable, fills the pull request line, keeps the rest.
+const spec = "Part of #7.\n\n## Problem\nSomething.\n";
+const once = withTurnBlock(spec, "👀 A");
+check("withTurnBlock: adds the block on top", once === `${TURN_START}\n👀 A\n${TURN_END}\n\n${spec}`, once);
+check("withTurnBlock: replaces the block", withTurnBlock(once, "✅ B") === `${TURN_START}\n✅ B\n${TURN_END}\n\n${spec}`);
+check("withTurnBlock: running it twice changes nothing", withTurnBlock(once, "👀 A") === once);
+check("withTurnBlock: the rest stays byte for byte", withoutTurnBlock(withTurnBlock(once, "✅ B")) === spec);
+const checklist = "Part of #7. Implements #16.\n\n## Progress (ticked by the agent)\n- [x] Code\n- [ ] Pull request: #\n";
+check("withTurnBlock: fills in the pull request", withTurnBlock(checklist, "x", { pr: 18 }).includes("- [x] Pull request: #18\n"));
+check("withTurnBlock: leaves a filled-in pull request alone", withTurnBlock(checklist.replace("- [ ] Pull request: #", "- [x] Pull request: #12"), "x", { pr: 18 }).includes("- [x] Pull request: #12\n"));
+check("withTurnBlock: no pull request yet leaves the line", withTurnBlock(checklist, "x").includes("- [ ] Pull request: #\n"));
+
+// stepState: the status table's State column.
+for (const [name, s, t, f, want] of [
+  ["open spec", tech, {}, { subs: subsTech }, "waiting for your review"],
+  ["spec being revised", tech, { running: { kind: "revise", sub: 16 } }, { subs: subsTech }, "agent working"],
+  ["question on the spec", tech, { blocked: { kind: "question", reason: "the agent has a question: x", run: { sub: 16 } } }, { subs: subsTech }, "waiting for your answer"],
+  ["implementation, no PR", impl, {}, { subs: subsImpl }, "agent working"],
+  ["implementation, PR open", impl, {}, { subs: subsImpl, pr: prOpen }, "pull request #18"],
+  ["approved spec", sub(15, "functional spec", "closed", "completed"), {}, { subs: subsTech }, "approved"],
+  ["merged implementation", sub(17, "implementation", "closed", "completed"), {}, { subs: subsImpl }, "done"],
+]) {
+  const got = stepState(s, t, f);
+  check(`stepState: ${name}`, got === want, got);
+}
+
+// blockedSub: which sub-issue shows a block.
+check("blockedSub: a revise's own sub-issue", blockedSub({ blocked: { run: { kind: "revise", sub: 16 } } }, subsTech) === 16);
+check("blockedSub: an implementation run's open implementation sub-issue", blockedSub({ blocked: { run: { kind: "revise-pr" } } }, subsImpl) === 17);
+check("blockedSub: a write run's newest open spec", blockedSub({ blocked: { run: { kind: "write" } } }, subsTech) === 16);
+check("blockedSub: triage with no sub-issues: none", blockedSub({ blocked: { run: { kind: "triage" } } }, []) === null);
 
 console.log(failed ? `\n${failed} failed` : "\nAll passed");
 process.exit(failed ? 1 : 0);
