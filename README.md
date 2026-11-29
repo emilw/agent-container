@@ -36,6 +36,10 @@ That's agent-container.
 - **Repeatable patterns.** Say "Hi, I want to start a new project" and the agent sets it up
   the same way every time: its own folder, its own `AGENTS.md`, Node.js, git, and the shared
   tools.
+- **Picks up where a lost session left off.** While work is unfinished, the agent keeps a short
+  work log in the project (`.agent/worklog.md`, never committed). After a restart, the Telegram
+  message and the first reply in a new chat list the unfinished work; say "resume work in
+  <project>" to continue. The log is cleared when the work is committed and pushed.
 - **Native spec-driven development, driven entirely from GitHub.** Once enabled for an app,
   take work from issue to reviewed pull request using GitHub issues, comments and approvals—
   no Claude app or agent chat needed to drive the flow. The container runs the configured agent
@@ -176,6 +180,8 @@ Programs you build in `/workspace` can use a small API on `http://127.0.0.1:7777
 - `/schedules` runs commands on a schedule, and `/logs` serves the logs (see below)
 - `GET /version` says which build is running: the commit, branch and build time. Ask the agent
   "version?" and it answers from this.
+- `GET /worklogs` lists unfinished work from the projects' work logs (project, last update,
+  goal, next step)
 - `/issue-flow` turns the [issue flow](#issue-flow) on and off per app and shows its state
 
 Every key in `agent.env` is served except `TELEGRAM_TOKEN`, `GH_TOKEN` and `SMTP_PASS`. Value changes apply

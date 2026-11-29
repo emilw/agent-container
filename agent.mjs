@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import { promisify } from "node:util";
 import { addr, sendMail } from "./smtp.mjs";
 import { createIssueFlow } from "./sdd.mjs";
+import { listWorklogs, restartNote, sessionNote, worklogLine } from "./worklog.mjs";
 
 const execFileAsync = promisify(execFile);
 const CONFIG_DIR = "/config";
@@ -404,7 +405,8 @@ async function runRemoteControl() {
         if (url) {
           state.rcUrl = url;
           if (pendingReply && pendingReply === stuckReply) pendingReply.resolve(null);
-          await notify(`Remote Control is running. Open it here:\n${url}`);
+          // Earlier chats end when Remote Control restarts: say how to pick up unfinished work.
+          await notify(`${restartNote(listWorklogs(WORKSPACE))}\n\nOpen it here:\n${url}`);
         }
       }
 
@@ -973,6 +975,18 @@ const API = [
     },
   },
   {
+    id: "list_worklogs",
+    method: "GET",
+    path: "/worklogs",
+    summary: "Unfinished work recorded in work logs (/workspace/<project>/.agent/worklog.md): project, last update, goal and next step, newest first.",
+    response: { worklogs: { type: "array", items: { type: "object" }, description: "{ project (null for the workspace root), path, updated, goal, next }" } },
+    run: () => [200, { ok: true, worklogs: listWorklogs(WORKSPACE) }],
+    mcp: {
+      description: "List unfinished work recorded in projects' work logs. Use it when the owner asks what's unfinished, or to resume work after a lost session.",
+      result: (b) => b.worklogs.map((w) => `${worklogLine(w)}\n  ${w.path}`).join("\n") || "No unfinished work recorded.",
+    },
+  },
+  {
     id: "notify",
     method: "POST",
     path: "/notify",
@@ -1341,6 +1355,7 @@ const MCP_INSTRUCTIONS = `Tools provided by the container this session runs in, 
 - get_config / list_config: read values from the owner's central config (agent.env). Use these for URLs, account names and other settings instead of asking the owner or hardcoding values. If a needed key is missing, tell the owner the exact key name to add; never invent a value. Bot and GitHub tokens are never returned.
 - add_schedule / list_schedules / run_schedule / remove_schedule: run a command regularly, such as a project's daily script. Use these instead of crontab, systemd or a sleep loop. After adding a job, test it with run_schedule and check get_log. By default the owner gets a Telegram message only when a run fails.
 - list_logs / get_log: read the container's logs, 'agent' and one per scheduled job, to troubleshoot.
+- list_worklogs: unfinished work recorded in projects' work logs (/workspace/<project>/.agent/worklog.md, see "Work log" in your instructions). Keep a work log while work is unfinished, and use it to resume after a lost session.
 - get_version: which build of the container is running (commit, branch, build time). Use it whenever the owner asks for the version.
 - issue_flow_status / enable_issue_flow / disable_issue_flow / check_issue_flow: the issue flow, which takes a workspace app's GitHub issues through specs, approval and a pull request automatically (playbook: /opt/agent/sdd-flow.md). Turn it on when the owner asks; each app's runs log to sdd-<app>.
 Every tool is also a REST endpoint at $AGENT_TOOLS_URL, described by $AGENT_TOOLS_URL/openapi.json. Programs you write in /workspace can't use MCP, so they must call those endpoints instead.`;
@@ -1375,7 +1390,8 @@ async function handleMcp(raw, caller) {
         protocolVersion: params?.protocolVersion ?? "2025-06-18",
         capabilities: { tools: {} },
         serverInfo: { name: MCP_NAME, version: "1.0.0" },
-        instructions: MCP_INSTRUCTIONS,
+        // Built per session, so a new session learns about work a lost one left unfinished.
+        instructions: MCP_INSTRUCTIONS + sessionNote(listWorklogs(WORKSPACE)),
       });
     case "ping":
       return result({});

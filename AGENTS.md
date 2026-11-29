@@ -30,6 +30,8 @@ hand, since no container watches it.
 | `container/AGENTS.md` | Instructions for agents inside the container (copied into the image) |
 | `container/sdd-flow.md` | The SDD playbook, for the issue flow and for this repository's issues (copied into the image) |
 | `scripts/test-sdd.mjs` | Tests `decide()` against fixed GitHub data: `node scripts/test-sdd.mjs` |
+| `worklog.mjs` | Reads agents' work logs (`/workspace/*/.agent/worklog.md`) for `list_worklogs`, the restart message and new sessions' MCP instructions |
+| `scripts/test-worklog.mjs` | Tests `worklog.mjs` against a temporary folder: `node scripts/test-worklog.mjs` |
 | `scripts/fake-sdd-agent.mjs` | A stand-in agent for testing the issue flow in Docker without tokens, against a sandbox repository |
 | `Dockerfile`, `tmux.conf`, `agent.env.example`, `docker-compose.yml` | The image, and what the owner deploys on the NAS |
 | `scripts/check-api.mjs` | API compatibility check, run by CI on pull requests |
