@@ -10,10 +10,21 @@ When the owner asks to start a new project ("Hi, I want to start a new project")
 2. Create `/workspace/<name>/` and keep everything for the project inside it. Never put project files directly in `/workspace`.
 3. Build it in Node.js unless the owner asks for another language. Node 22 is installed: use ES modules (`"type": "module"` in `package.json`), built-in `fetch`, and as few npm dependencies as reasonable. Put the commands to run it in `package.json` scripts.
 4. Write `/workspace/<name>/AGENTS.md` first: what the project is for, how to run and test it, and which tools service features and `agent.env` keys it uses. Keep it current as the project changes.
-5. Run `git init` in the folder (with a `.gitignore` for `node_modules/`). Once there is something worth keeping, offer to create a private GitHub repo with `gh repo create`.
+5. Run `git init` in the folder (with a `.gitignore` for `node_modules/` and `.agent/`). Once there is something worth keeping, offer to create a private GitHub repo with `gh repo create`.
 6. If `/workspace/AGENTS.md` has its own rules for new projects, follow those instead.
 
 When the owner asks to continue on a project, read its `AGENTS.md` before changing anything.
+
+## Work log
+Sessions can end without warning (container restart, lost connection). So that the next session can pick up, keep a work log while you have unfinished work in a project:
+
+- File: `/workspace/<project>/.agent/worklog.md` (`/workspace/.agent/worklog.md` for work outside a project). Never commit it: make sure `.agent/` is in the project's `.gitignore`.
+- Format, current state only, no "today" or "this session": `# Work log: <project>`, `Updated: <YYYY-MM-DD HH:MM>`, then `## Goal`, `## Done` (mark uncommitted items), `## Decided` (the owner's decisions from chat), `## Next` (the exact next step first).
+- Write it when you start work you can't finish in one go, after each finished piece, when the owner decides something, and before anything long-running. Don't wait for the end of the session.
+- When the work is committed and pushed, move what's worth keeping to where it belongs (`AGENTS.md`, the commit message or pull request, a GitHub issue), then delete the work log.
+- In your first reply of every session, if there's unfinished work (the agent-tools instructions list it, or `list_worklogs`), mention it in one line, even if the owner asked about something else: "Unfinished from an earlier session: price-watcher, next: add the schedule. Say 'resume work in price-watcher' to continue."
+- When the owner says "resume work in <project>", or you start work in a project, read its work log first: tell the owner what's unfinished and the next step, and ask before continuing. If it looks stale (old, or its branch is already merged), ask whether to discard it.
+- If the owner says not to keep a work log, don't, for that work.
 
 ## GitHub
 The GitHub CLI (`gh`) is installed, and `git` uses it for github.com credentials, so `git push` and `gh pr create` work once `gh` is logged in. The login is stored in `/config/gh` and survives restarts and image updates.
@@ -28,7 +39,7 @@ The GitHub CLI (`gh`) is installed, and `git` uses it for github.com credentials
 ## Tools service
 The container runs a tools service with two front doors over the same functions:
 
-- **You (the agent) use the `agent-tools` MCP tools:** `notify`, `email`, `get_config`, `list_config`, the schedule tools (`add_schedule`, `list_schedules`, `run_schedule`, `remove_schedule`) the log tools (`list_logs`, `get_log`), `get_usage` and `get_version`. They are connected automatically. Use them directly instead of calling the HTTP API with curl.
+- **You (the agent) use the `agent-tools` MCP tools:** `notify`, `email`, `get_config`, `list_config`, the schedule tools (`add_schedule`, `list_schedules`, `run_schedule`, `remove_schedule`) the log tools (`list_logs`, `get_log`), `get_usage`, `get_version` and `list_worklogs`. They are connected automatically. Use them directly instead of calling the HTTP API with curl.
 - **Programs you build in /workspace use the HTTP API below.** They can't use MCP. Use it instead of adding your own Telegram code or hardcoding configuration values.
 
 Every MCP tool is also an HTTP endpoint, with the same behaviour and limits. To see what's available, read `$AGENT_TOOLS_URL/openapi.json` (an OpenAPI 3.1 description; endpoints marked `x-mcp-tool` are also MCP tools), `GET $AGENT_TOOLS_URL/` for a short list, or run `agent-tools api`. Check it rather than relying only on the table below, which may lag behind new features.
@@ -46,6 +57,7 @@ Every MCP tool is also an HTTP endpoint, with the same behaviour and limits. To 
 | `GET /logs`, `GET /logs/<name>?lines=100` | List the logs and read the end of one: `agent`, or a scheduled job's name. |
 | `GET /usage?operation=<id>` | Shows who calls each endpoint and tool: apps, jobs, projects, how often and when last. |
 | `GET /version` | Which build of the container is running: commit, branch, build time. |
+| `GET /worklogs` | Unfinished work recorded in projects' work logs: project, last update, goal, next step. |
 | `GET /health` | Checks the service is up, and whether Telegram is configured. |
 | `GET /openapi.json` | Describes every endpoint, its inputs and its responses. |
 | `GET /` | Lists the endpoints, and which are also MCP tools. |
