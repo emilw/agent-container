@@ -64,7 +64,9 @@ private: anyone with a copy of `config/claude/` can use your Claude account.
 
 1. Create a Telegram bot with @BotFather, just for this container, and send it `/start`.
    Get your user ID from @userinfobot.
-2. On the NAS, copy `docker-compose.yml`, set the `/workspace` path, then:
+2. On the NAS, copy `docker-compose.yml`, set the `/workspace` path and, if you like,
+   `hostname` (or `AGENT_HOSTNAME` in a `.env` next to it): the device name the Claude
+   app shows. Without it Docker uses the container ID, such as `05f15a47990d`. Then:
    ```bash
    mkdir -p config && sudo chown -R 1000:1000 config
    docker compose up -d

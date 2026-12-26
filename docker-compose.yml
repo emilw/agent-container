@@ -2,6 +2,7 @@ services:
   claude:
     image: ghcr.io/emilw/agent-container:latest
     container_name: claude
+    hostname: ${AGENT_HOSTNAME:-claude-nas}  # device name in the Claude app (otherwise the container ID)
     restart: unless-stopped
     stdin_open: true
     tty: true
