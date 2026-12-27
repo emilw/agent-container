@@ -2,7 +2,7 @@
 
 **Your own AI coding agent, running on your own hardware, reachable from your phone.**
 
-Wouldn't it be nice if your coding agent lived in a container on your NAS, working on your
+Wouldn't it be nice if your coding agent lived in a container on your own hardware, working on your
 projects around the clock, and you could still pick it up from the Claude app on your phone,
 on the couch or on the train?
 
@@ -18,8 +18,8 @@ That's agent-container.
 
 ## What you get
 
-- **Runs where you want it.** One Docker image for amd64 and arm64, so it runs on a Synology,
-  a Raspberry Pi or any Linux box. Your code and settings stay on your NAS.
+- **Runs where you want it.** One Docker image for amd64 and arm64, so it runs on a Raspberry Pi,
+  a home server or any Linux box. Your code and settings stay on your own machine.
 - **Available everywhere.** Sessions show up in claude.ai/code, the Claude mobile app and
   Claude Desktop through Remote Control. No ports to open and no VPN.
 - **No SSH, ever.** Logging in, and renewing the login before it expires, happens over
@@ -54,7 +54,7 @@ The image is built by GitHub Actions and published to `ghcr.io/emilw/agent-conta
 
 | Container path | Mount | Holds |
 | --- | --- | --- |
-| `/config` | an empty folder on the NAS | `agent.env` (the central config: container settings and values for your own programs, created on first start from [agent.env.example](agent.env.example)) |
+| `/config` | an empty folder on the host | `agent.env` (the central config: container settings and values for your own programs, created on first start from [agent.env.example](agent.env.example)) |
 | `/workspace` | your repos folder | the code the agent works on; its `AGENTS.md` holds the main instructions |
 
 The container runs as uid 1000, so both folders must be writable by it. `/config` is
@@ -64,7 +64,9 @@ private: anyone with a copy of `config/claude/` can use your Claude account.
 
 1. Create a Telegram bot with @BotFather, just for this container, and send it `/start`.
    Get your user ID from @userinfobot.
-2. On the NAS, copy `docker-compose.yml`, set the `/workspace` path, then:
+2. On the host, copy `docker-compose.yml`, set the `/workspace` path and, if you like,
+   `hostname` (or `AGENT_HOSTNAME` in a `.env` next to it): the device name the Claude
+   app shows. Without it Docker uses the container ID, such as `05f15a47990d`. Then:
    ```bash
    mkdir -p config && sudo chown -R 1000:1000 config
    docker compose up -d
@@ -77,7 +79,7 @@ private: anyone with a copy of `config/claude/` can use your Claude account.
    account, and reply to the bot with the code the page shows.
 5. The first time, the bot asks you to trust `/workspace` (reply `yes`) and forwards
    Remote Control's `Enable Remote Control? (y/n)` question (reply `y`).
-6. The bot sends you the session link. Open it, or find **nas** under **Code** in the
+6. The bot sends you the session link. Open it, or find **agent** under **Code** in the
    Claude app or at claude.ai/code.
 
 If no link arrives within 30 seconds, the bot sends you Remote Control's screen instead
@@ -85,13 +87,13 @@ and types your reply into it.
 
 ## Starting a new project
 
-Open the **nas** session in the Claude app and say what you want, for example:
+Open the **agent** session in the Claude app and say what you want, for example:
 
 > Hi, I want to start a new project: a script that checks a web shop every morning and
 > emails me when the price drops.
 
 The agent agrees on a folder name with you, then creates the project as its own folder in
-`/workspace`, your repos folder on the NAS:
+`/workspace`, your repos folder on the host:
 
 ```text
 /workspace
@@ -116,7 +118,7 @@ once there's something worth keeping, it can create a private GitHub repo and pu
 flowchart LR
     you["You, in the agent's app:<br/>'Hi, I want to start<br/>a new project'"]
     gh[("GitHub")]
-    subgraph nas["Container on the NAS"]
+    subgraph host["Container on your machine"]
         agent["Agent session<br/>(remote)"]
         tools["Tools service<br/>notify · email · config"]
         subgraph ws["/workspace"]

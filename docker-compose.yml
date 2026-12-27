@@ -2,9 +2,10 @@ services:
   claude:
     image: ghcr.io/emilw/agent-container:latest
     container_name: claude
+    hostname: ${AGENT_HOSTNAME:-claude-agent}  # device name in the Claude app (otherwise the container ID)
     restart: unless-stopped
     stdin_open: true
     tty: true
     volumes:
       - ./config:/config          # agent.env (Telegram etc.) + claude/ (login, settings, history)
-      - /volume1/code:/workspace  # change to your repos folder on the NAS
+      - ./code:/workspace         # change to your repos folder on the host
