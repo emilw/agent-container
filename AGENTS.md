@@ -33,7 +33,7 @@ hand, since no container watches it.
 | `worklog.mjs` | Reads agents' work logs (`/workspace/*/.agent/worklog.md`) for `list_worklogs`, the restart message and new sessions' MCP instructions |
 | `scripts/test-worklog.mjs` | Tests `worklog.mjs` against a temporary folder: `node scripts/test-worklog.mjs` |
 | `scripts/fake-sdd-agent.mjs` | A stand-in agent for testing the issue flow in Docker without tokens, against a sandbox repository |
-| `Dockerfile`, `tmux.conf`, `agent.env.example`, `docker-compose.yml` | The image, and what the owner deploys on the NAS |
+| `Dockerfile`, `tmux.conf`, `agent.env.example`, `docker-compose.yml` | The image, and what the owner deploys on their machine |
 | `scripts/check-api.mjs` | API compatibility check, run by CI on pull requests |
 | `.github/workflows/docker.yml` | Builds, checks and publishes the image to ghcr.io |
 | `docs/` | Maintenance documentation, not copied into the image |
@@ -57,7 +57,7 @@ hand, since no container watches it.
   tool-specific code next to those parts, and keep instructions, the tools API, MCP tools,
   scheduling and docs free of a particular tool's names.
 - **No new npm dependencies.** The image's scripts use only Node 22's standard library.
-- **No secrets in the repo.** All configuration lives in `/config` on the owner's NAS
+- **No secrets in the repo.** All configuration lives in `/config` on the owner's machine
   (`agent.env`); document new keys in `agent.env.example`.
 - **Test in Docker before opening a pull request.** There is no unit test suite. Build the
   image, start it with a test config, and exercise the change (curl the endpoint, run the

@@ -45,7 +45,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 try {
   accessSync(CONFIG_DIR, constants.W_OK);
 } catch {
-  log(`${CONFIG_DIR} is not writable by uid ${process.getuid()}. On the NAS run: sudo chown -R ${process.getuid()}:${process.getgid()} <config folder>`);
+  log(`${CONFIG_DIR} is not writable by uid ${process.getuid()}. On the host run: sudo chown -R ${process.getuid()}:${process.getgid()} <config folder>`);
   await new Promise(() => {});
 }
 
@@ -78,7 +78,7 @@ const cfg = {
   token: process.env.TELEGRAM_TOKEN || "",
   users: (process.env.ALLOWED_USER_IDS || "").split(",").map((s) => s.trim()).filter(Boolean),
   api: (process.env.TELEGRAM_API_BASE || "https://api.telegram.org").replace(/\/$/, ""),
-  name: process.env.RC_NAME || "nas",
+  name: process.env.RC_NAME || "agent",
   rcArgs: (process.env.RC_ARGS || "").split(/\s+/).filter(Boolean),
   checkMs: (Number(process.env.CHECK_INTERVAL_MINUTES) || 30) * 60_000,
   healthPingMs: (Number(process.env.HEALTH_PING_HOURS ?? 6) || 0) * HOUR,
@@ -1349,7 +1349,7 @@ function readBody(req) {
 
 const MCP_NAME = "agent-tools";
 
-const MCP_INSTRUCTIONS = `Tools provided by the container this session runs in, on the owner's NAS.
+const MCP_INSTRUCTIONS = `Tools provided by the container this session runs in, on the owner's own machine.
 - notify: send the owner a Telegram message. Use it when the owner asked to be told about something (a result, a finished long task, a failure in something they rely on). Don't use it for progress updates or debugging, and don't send the same message twice.
 - email: send an email, for longer content the owner wants by mail (reports, digests, summaries). Use notify for short alerts. It goes to the owner by default; only send to other people when the owner asked for it.
 - get_config / list_config: read values from the owner's central config (agent.env). Use these for URLs, account names and other settings instead of asking the owner or hardcoding values. If a needed key is missing, tell the owner the exact key name to add; never invent a value. Bot and GitHub tokens are never returned.

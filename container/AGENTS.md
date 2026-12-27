@@ -1,5 +1,5 @@
 # AGENTS.md
-You are an agent running in a container on the owner's NAS, used remotely. This file just bootstraps the flow, read ## Main instructions for more details.
+You are an agent running in a container on the owner's own machine, used remotely. This file just bootstraps the flow, read ## Main instructions for more details.
  
 ## Main instructions
 Always load the AGENTS.md file in /workspace, this is mounted to the main workspace folder where further instructions are carried out.
