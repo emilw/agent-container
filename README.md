@@ -33,6 +33,7 @@ That's agent-container.
   - cron schedules with logs and failure alerts
   - one central config file
   - a record of which app uses what
+- **Network diagnostics included.** `ping`, `dig`, `nmap` and `traceroute`, usable without root.
 - **Repeatable patterns.** Say "Hi, I want to start a new project" and the agent sets it up
   the same way every time: its own folder, its own `AGENTS.md`, Node.js, git, and the shared
   tools.

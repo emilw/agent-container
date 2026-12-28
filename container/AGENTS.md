@@ -36,6 +36,9 @@ The GitHub CLI (`gh`) is installed, and `git` uses it for github.com credentials
 - If `GH_TOKEN` is set, `gh` uses that token and no login is needed.
 - Never print or commit tokens.
 
+## Network diagnostics
+`ping`, `dig`, `nmap` and `traceroute` are installed. You are not root, so use the modes that work without it: `nmap -sT` (the default for you; not `-sS` or `-O`) and `traceroute` or `traceroute -I` (not `-T`). Only scan the owner's own hosts and networks, or ones they ask you to.
+
 ## Tools service
 The container runs a tools service with two front doors over the same functions:
 

@@ -2,6 +2,7 @@ FROM node:22-bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates curl ripgrep tmux openssh-client jq procps tini tzdata \
+      iputils-ping dnsutils nmap traceroute \
     && rm -rf /var/lib/apt/lists/*
 
 # GitHub CLI from GitHub's own apt repository (Debian's package is years old).
